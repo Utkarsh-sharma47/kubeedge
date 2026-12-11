@@ -60,22 +60,6 @@ func TestIsPodUpdated(t *testing.T) {
 			},
 			false,
 		},
-		{
-			"TestPodManager_isPodUpdated(): Case 3: status update that only changes managedFields",
-			args{
-				podWithManagedFieldsTime(TestOldPodObject, 1),
-				podWithStatusUpdate(podWithManagedFieldsTime(TestOldPodObject, 2)),
-			},
-			false,
-		},
-		{
-			"TestPodManager_isPodUpdated(): Case 4: label change together with managedFields",
-			args{
-				podWithManagedFieldsTime(TestOldPodObject, 1),
-				podWithLabel(podWithManagedFieldsTime(TestOldPodObject, 2), "app", "new"),
-			},
-			true,
-		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -86,33 +70,17 @@ func TestIsPodUpdated(t *testing.T) {
 	}
 }
 
-func podWithManagedFieldsTime(pod *v1.Pod, sec int64) *v1.Pod {
-	p := pod.DeepCopy()
-	p.ManagedFields = []metav1.ManagedFieldsEntry{{
-		Manager:     "cloudcore",
-		Operation:   metav1.ManagedFieldsOperationUpdate,
-		APIVersion:  "v1",
-		Time:        &metav1.Time{Time: time.Unix(sec, 0)},
-		FieldsType:  "FieldsV1",
-		Subresource: "status",
-	}}
-	return p
-}
+func TestIsPodUpdatedIgnoresManagedFields(t *testing.T) {
+	old := TestOldPodObject.DeepCopy()
+	old.ManagedFields = []metav1.ManagedFieldsEntry{{Manager: "cloudcore", Time: &metav1.Time{Time: time.Unix(1, 0)}}}
+	updated := old.DeepCopy()
+	updated.ManagedFields[0].Time = &metav1.Time{Time: time.Unix(2, 0)}
+	updated.ResourceVersion += "1"
+	updated.Status.Phase = v1.PodRunning
+	assert.False(t, isPodUpdated(*old, *updated))
 
-func podWithStatusUpdate(pod *v1.Pod) *v1.Pod {
-	p := pod.DeepCopy()
-	p.ResourceVersion += "1"
-	p.Status.Phase = v1.PodRunning
-	return p
-}
-
-func podWithLabel(pod *v1.Pod, key, value string) *v1.Pod {
-	p := pod.DeepCopy()
-	if p.Labels == nil {
-		p.Labels = map[string]string{}
-	}
-	p.Labels[key] = value
-	return p
+	updated.Labels = map[string]string{"app": "new"}
+	assert.True(t, isPodUpdated(*old, *updated))
 }
 
 func TestPodManager_merge(t *testing.T) {
